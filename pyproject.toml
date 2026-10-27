@@ -1,0 +1,30 @@
+[project]
+name = "pressure-regions"
+version = "0.1.0"
+description = "Plot pressure-transducer CSVs and measure mean and maximum inside search regions."
+readme = "README.md"
+authors = [
+    { name = "blaingvt", email = "64107313+blaingvt@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "numpy>=2.5.4",
+    "pyqtgraph>=0.14.0",
+    "pyside6>=6.12.0",
+]
+
+[project.scripts]
+pressure-regions = "pressure_regions:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[build-system]
+requires = ["uv_build>=0.12.0,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pressure_regions"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
