@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from pressure_regions.io_csv import time_to_seconds
+from pypsi.io_csv import time_to_seconds
 
 AMPLIFIER_GAIN = 16.0
 DEFAULT_MV_PER_PSI = 0.51

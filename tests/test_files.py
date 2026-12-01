@@ -1,7 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from pressure_regions.files import (
+from pypsi.files import (
     compile_summary_table,
     is_analyzed_output,
     is_summary_output,

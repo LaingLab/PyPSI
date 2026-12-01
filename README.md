@@ -1,10 +1,12 @@
-# Pressure Regions
+# PyPSI
 
-Pressure Regions opens a transducer CSV, draws the signals on one time axis, and measures the mean and the maximum inside search regions. Column A is time. Columns B and C are the transducer channels. Columns after C are ignored.
+PyPSI opens a transducer CSV, draws the signals on one time axis, and measures the mean and the maximum inside search regions. Column A is time. Columns B and C are the transducer channels. Columns after C are ignored.
 
-This is version **0.3.0**. Changes in this release are listed in [release-notes-v0.3.0.md](release-notes-v0.3.0.md). Measurement steps are also in the program under **Help → How to measure**.
+This is version **0.4.0**. Changes in this release are listed in [release-notes-v0.4.0.md](release-notes-v0.4.0.md). Measurement steps are also in the program under **Help → How to measure**.
 
 The left rail lists CSV recordings in a folder you choose. Click a file to open it. Analyze does not change the recording; it writes a new CSV named `{recording} Analyzed {YYYYMMDD_HHMMSS}.csv` next to it. A plus on that file expands to the saved outputs.
+
+PyPSI was previously named Pressure Regions.
 
 ## Requirements
 
@@ -28,48 +30,50 @@ Close that window and open a new one so `uv` is on the PATH. Check it with:
 uv --version
 ```
 
-## Install Pressure Regions
+## Install PyPSI
 
 ```powershell
-git clone https://github.com/LaingLab/PressureRegions.git
-cd PressureRegions
+git clone https://github.com/LaingLab/PyPSI.git
+cd PyPSI
 uv sync
 ```
 
-`uv sync` creates a `.venv` folder here and installs Pressure Regions and its libraries. The first run downloads Python 3.14 if this machine does not already have it. That download can take a few minutes.
+`uv sync` creates a `.venv` folder here and installs PyPSI and its libraries. The first run downloads Python 3.14 if this machine does not already have it. That download can take a few minutes.
 
-If `git clone` asks for a password, sign in with GitHub. A personal access token, or `gh auth login` followed by `gh repo clone LaingLab/PressureRegions`, both work for this private repository.
+If `git clone` asks for a password, sign in with GitHub. A personal access token, or `gh auth login` followed by `gh repo clone LaingLab/PyPSI`, both work for this private repository.
 
-## Start Pressure Regions
+An older clone named PressureRegions still updates with `git pull` from that folder. GitHub redirects the previous repository URL.
 
-Double-click `run.bat` in the PressureRegions folder.
+## Start PyPSI
+
+Double-click `run.bat` in the PyPSI folder.
 
 Or, from that folder in PowerShell:
 
 ```powershell
-uv run pressure-regions
+uv run pypsi
 ```
 
 To open a file immediately:
 
 ```powershell
-uv run pressure-regions "C:\path\to\recording.csv"
+uv run pypsi "C:\path\to\recording.csv"
 ```
 
 The first launch can take a moment while the environment starts. After that, the window opens on its own.
 
-If double-clicking `run.bat` says that `uv` is not recognized, the shortcut was opened before `uv` was added to the PATH. Open a new PowerShell window, change to the PressureRegions folder, and run `uv run pressure-regions`.
+If double-clicking `run.bat` says that `uv` is not recognized, the shortcut was opened before `uv` was added to the PATH. Open a new PowerShell window, change to the PyPSI folder, and run `uv run pypsi`.
 
 ## Update an existing copy
 
-From the PressureRegions folder:
+From the PyPSI folder:
 
 ```powershell
 git pull
 uv sync
 ```
 
-`git pull` brings in the latest code from GitHub. `uv sync` is only needed when dependencies change; it is safe to run every time.
+`git pull` brings in the latest code from GitHub. `uv sync` is only needed when dependencies change; it is safe to run every time. After this rename, `uv sync` installs the `pypsi` command.
 
 ## Measure
 

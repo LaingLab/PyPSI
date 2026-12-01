@@ -1,5 +1,7 @@
 # Pressure Regions v0.3.0
 
+This program is now named **PyPSI**. The repository is https://github.com/LaingLab/PyPSI.
+
 Compile summary data from every analyzed recording in the open folder into one CSV. The first column is the file name. Each column after that is one analyzed parameter. The top row is those parameter names.
 
 ## Highlights
@@ -29,10 +31,10 @@ Compile summary data from every analyzed recording in the open folder into one C
 Unchanged from 0.2.0. Windows 10 or 11, Git, and uv (Python 3.14):
 
 ```powershell
-git clone https://github.com/LaingLab/PressureRegions.git
-cd PressureRegions
+git clone https://github.com/LaingLab/PyPSI.git
+cd PyPSI
 uv sync
-uv run pressure-regions
+uv run pypsi
 ```
 
 An existing Git clone updates with:
@@ -42,9 +44,10 @@ git pull
 uv sync
 ```
 
-Double-click `run.bat` in the PressureRegions folder to start.
+Double-click `run.bat` in the PyPSI folder to start.
 
 ## Notes
 - Tag: **v0.3.0**
 - Builds on 0.2.0 (PSI, calibration, region channels, moment stamps, file rail).
-- Private repository: https://github.com/LaingLab/PressureRegions
+- This release shipped under the name Pressure Regions.
+- Current repository: https://github.com/LaingLab/PyPSI

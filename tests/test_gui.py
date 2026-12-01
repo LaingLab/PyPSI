@@ -3,16 +3,17 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QSettings
 
-from pressure_regions.gui import (
+from pypsi.gui import (
     OUTPUT_BOTH,
     OUTPUT_MV,
     OUTPUT_PSI,
     CalibrationDialog,
     MainWindow,
     OutputUnitsDialog,
+    copy_legacy_settings,
     format_value,
 )
-from pressure_regions.measure import measure_window, mv_to_psi
+from pypsi.measure import measure_window, mv_to_psi
 
 REAL = Path(r"\\130.74.60.149\lainglab\Lab Members\Esau\101925_PilotTest\10-190210.csv")
 
@@ -355,6 +356,19 @@ def test_file_rail_opens_csv_and_analyze_adds_output_tree(tmp_path: Path, qapp) 
     window.close()
     window.deleteLater()
     qapp.processEvents()
+
+
+def test_legacy_pressure_regions_settings_copy_into_pypsi(tmp_path: Path) -> None:
+    legacy = QSettings(str(tmp_path / "old.ini"), QSettings.Format.IniFormat)
+    legacy.setValue("want_mean", False)
+    legacy.setValue("regions", "[]")
+    current = QSettings(str(tmp_path / "new.ini"), QSettings.Format.IniFormat)
+    copy_legacy_settings(current, legacy)
+    assert current.value("want_mean") in (False, "false")
+    assert current.value("regions") == "[]"
+    current.setValue("want_mean", True)
+    copy_legacy_settings(current, legacy)
+    assert current.value("want_mean") in (True, "true")
 
 
 def test_compile_summary_writes_one_row_per_analyzed_file(tmp_path: Path, qapp) -> None:

@@ -1,5 +1,7 @@
 # Pressure Regions v0.2.0
 
+This program is now named **PyPSI**. The repository is https://github.com/LaingLab/PyPSI.
+
 Search regions now convert millivolts to PSI of Wave from your calibration, assign a transducer channel, and sit beside moment stamps that measure wave speed. A left file rail opens recordings from a folder, and Analyze writes a timestamped CSV next to the source.
 
 ## Highlights
@@ -50,10 +52,10 @@ Search regions now convert millivolts to PSI of Wave from your calibration, assi
 Unchanged from 0.1.0. Windows 10 or 11, Git, and uv (Python 3.14):
 
 ```powershell
-git clone https://github.com/LaingLab/PressureRegions.git
-cd PressureRegions
+git clone https://github.com/LaingLab/PyPSI.git
+cd PyPSI
 uv sync
-uv run pressure-regions
+uv run pypsi
 ```
 
 An existing Git clone updates with:
@@ -63,9 +65,10 @@ git pull
 uv sync
 ```
 
-Double-click `run.bat` in the PressureRegions folder to start.
+Double-click `run.bat` in the PyPSI folder to start.
 
 ## Notes
 - Tag: **v0.2.0**
 - Builds on 0.1.0 (plot transducer CSVs and measure mean/max inside search regions).
-- Private repository: https://github.com/LaingLab/PressureRegions
+- This release shipped under the name Pressure Regions.
+- Current repository: https://github.com/LaingLab/PyPSI

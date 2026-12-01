@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pressure_regions.files import (
+from pypsi.files import (
     compile_summary_table,
     list_latest_outputs,
     list_outputs_for,
@@ -54,8 +54,8 @@ from pressure_regions.files import (
     make_analyzed_path,
     make_summary_path,
 )
-from pressure_regions.io_csv import LoadError, Recording, format_sample_rate, load_recording
-from pressure_regions.measure import (
+from pypsi.io_csv import LoadError, Recording, format_sample_rate, load_recording
+from pypsi.measure import (
     AMPLIFIER_GAIN,
     DEFAULT_CALIBRATION,
     DEFAULT_MV_PER_PSI,
@@ -402,11 +402,31 @@ class ResultRow:
     time_of_max: float
 
 
+SETTINGS_ORG = "LaingLab"
+SETTINGS_APP = "PyPSI"
+SETTINGS_APP_LEGACY = "PressureRegions"
+
+
+def copy_legacy_settings(current: QSettings, legacy: QSettings) -> QSettings:
+    if current.allKeys():
+        return current
+    for key in legacy.allKeys():
+        current.setValue(key, legacy.value(key))
+    return current
+
+
+def default_settings() -> QSettings:
+    settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
+    if settings.allKeys():
+        return settings
+    return copy_legacy_settings(settings, QSettings(SETTINGS_ORG, SETTINGS_APP_LEGACY))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         pg.setConfigOptions(antialias=False, background="w", foreground="#222222")
-        self.settings = settings or QSettings("LaingLab", "PressureRegions")
+        self.settings = settings or default_settings()
         self.recording: Recording | None = None
         self.folder: Path | None = None
         self.regions: list[Region] = []
@@ -424,7 +444,7 @@ class MainWindow(QMainWindow):
         self.mv_per_psi = DEFAULT_MV_PER_PSI
         self.output_units = OUTPUT_BOTH
 
-        self.setWindowTitle("Pressure Regions")
+        self.setWindowTitle("PyPSI")
         self.setAcceptDrops(True)
         self._build_actions()
         self._build_ui()
@@ -1063,7 +1083,7 @@ class MainWindow(QMainWindow):
         self.draw_stamp_action.setEnabled(True)
         self.add_stamp_action.setEnabled(True)
         self.view_all_action.setEnabled(True)
-        self.setWindowTitle(f"Pressure Regions - {recording.path.name}")
+        self.setWindowTitle(f"PyPSI - {recording.path.name}")
         if self.regions:
             self._set_summary("Press Analyze to measure the search regions.")
             if self.region_list.currentRow() < 0:
@@ -2501,9 +2521,9 @@ def main() -> None:
     if sys.platform == "win32":
         import ctypes
 
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LaingLab.PressureRegions")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LaingLab.PyPSI")
     app = QApplication(sys.argv)
-    app.setApplicationName("Pressure Regions")
+    app.setApplicationName("PyPSI")
     app.setOrganizationName("LaingLab")
     window = MainWindow()
     if len(sys.argv) > 1:

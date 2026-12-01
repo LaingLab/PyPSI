@@ -1,4 +1,4 @@
-from pressure_regions import main
+from pypsi import main
 
 if __name__ == "__main__":
     main()

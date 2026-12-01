@@ -4,9 +4,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pressure_regions.io_csv import load_recording
-from pressure_regions.io_csv import time_to_seconds
-from pressure_regions.measure import (
+from pypsi.io_csv import load_recording
+from pypsi.io_csv import time_to_seconds
+from pypsi.measure import (
     AMPLIFIER_GAIN,
     DEFAULT_MV_PER_PSI,
     measure_window,

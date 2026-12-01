@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-uv run pressure-regions %*
+uv run pypsi %*
 if errorlevel 1 (
     echo.
     echo The program did not start.
