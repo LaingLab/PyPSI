@@ -2,7 +2,7 @@
 
 Pressure Regions opens a transducer CSV, draws the signals on one time axis, and measures the mean and the maximum inside search regions. Column A is time. Columns B and C are the transducer channels. Columns after C are ignored.
 
-This is version **0.2.0**. Changes in this release are listed in [release-notes-v0.2.0.md](release-notes-v0.2.0.md). Measurement steps are also in the program under **Help → How to measure**.
+This is version **0.3.0**. Changes in this release are listed in [release-notes-v0.3.0.md](release-notes-v0.3.0.md). Measurement steps are also in the program under **Help → How to measure**.
 
 The left rail lists CSV recordings in a folder you choose. Click a file to open it. Analyze does not change the recording; it writes a new CSV named `{recording} Analyzed {YYYYMMDD_HHMMSS}.csv` next to it. A plus on that file expands to the saved outputs.
 
@@ -98,5 +98,6 @@ Times are converted to seconds from the recording unit (milliseconds in the Pico
 5. Add or draw moment stamps on the two inflection times. Set the transducer spacing in centimeters and choose which stamps are T1 and T2.
 6. **Analyze** (Ctrl+Enter). Choose millivolts, PSI, or both. The results table fills, and a new `{recording} Analyzed {YYYYMMDD_HHMMSS}.csv` is written next to the recording.
 7. A plus appears on that file in the rail. Expand it and click an output to review it in the table. Copy still writes the visible table for Excel.
+8. After the files you need have an Analyzed output, **Compile → Summary data** writes `{folder}/Summary {YYYYMMDD_HHMMSS}.csv`. The first column is File. Each column after that is one analyzed parameter (region, channel, and measure). The top row is those parameter names. Each recording is one row, using that file’s latest Analyzed CSV.
 
 Regions and stamps stay in place when you open another file, and they are remembered the next time you start the program.

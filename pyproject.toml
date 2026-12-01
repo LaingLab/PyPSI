@@ -1,6 +1,6 @@
 [project]
 name = "pressure-regions"
-version = "0.2.0"
+version = "0.3.0"
 description = "Plot pressure-transducer CSVs and measure mean, maximum, PSI, and wave speed inside search regions."
 readme = "README.md"
 authors = [

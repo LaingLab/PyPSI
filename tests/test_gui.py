@@ -355,3 +355,49 @@ def test_file_rail_opens_csv_and_analyze_adds_output_tree(tmp_path: Path, qapp) 
     window.close()
     window.deleteLater()
     qapp.processEvents()
+
+
+def test_compile_summary_writes_one_row_per_analyzed_file(tmp_path: Path, qapp) -> None:
+    first = tmp_path / "other.csv"
+    second = tmp_path / "trace.csv"
+    _write_trace(first)
+    _write_trace(second)
+    window = _window(tmp_path, qapp)
+    window.set_folder(tmp_path)
+    window.add_region(0.5, 3.5, name="Peak", channel="Channel A")
+    qapp.processEvents()
+    assert window.load_file(first)
+    window.analyze(output=OUTPUT_MV)
+    qapp.processEvents()
+    assert window.load_file(second)
+    window.analyze(output=OUTPUT_MV)
+    qapp.processEvents()
+    dest = tmp_path / "Summary 20261201_150000.csv"
+    saved = window.compile_summary(dest=dest)
+    qapp.processEvents()
+    assert saved == dest
+    assert dest.is_file()
+    headers = _header_map(window)
+    assert window.results.rowCount() == 2
+    assert window.results.item(0, headers["File"]).text() == "other.csv"
+    assert window.results.item(1, headers["File"]).text() == "trace.csv"
+    mean_header = "Peak Channel A Mean (mV)"
+    max_header = "Peak Channel A Max (mV)"
+    assert mean_header in headers
+    assert max_header in headers
+    mean_a = (10 + 5 + 1) / 3
+    assert window.results.item(0, headers[mean_header]).text() == format_value(mean_a)
+    assert window.results.item(0, headers[max_header]).text() == format_value(10)
+    assert window.results.item(1, headers[mean_header]).text() == format_value(mean_a)
+    text = dest.read_text(encoding="utf-8-sig")
+    first_line = text.splitlines()[0]
+    assert first_line.startswith("File,")
+    assert mean_header in first_line
+    names = [
+        window.file_tree.topLevelItem(index).text(0)
+        for index in range(window.file_tree.topLevelItemCount())
+    ]
+    assert "Summary 20261201_150000.csv" not in names
+    window.close()
+    window.deleteLater()
+    qapp.processEvents()

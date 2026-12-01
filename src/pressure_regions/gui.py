@@ -46,7 +46,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pressure_regions.files import list_outputs_for, list_source_csvs, make_analyzed_path
+from pressure_regions.files import (
+    compile_summary_table,
+    list_latest_outputs,
+    list_outputs_for,
+    list_source_csvs,
+    make_analyzed_path,
+    make_summary_path,
+)
 from pressure_regions.io_csv import LoadError, Recording, format_sample_rate, load_recording
 from pressure_regions.measure import (
     AMPLIFIER_GAIN,
@@ -113,6 +120,7 @@ k is millivolts per PSI from the calibration points you insert (transducer milli
 Mean and Max can be used together or one at a time. Copy writes the table for Excel.
 Analyze also saves a CSV named like the recording plus Analyzed and a timestamp, next to the recording.
 The left rail lists CSV files in the folder you choose. Click a recording to open it. After Analyze, a plus expands that file to show its saved outputs.
+Compile, Summary data writes one CSV for the folder: a File column, then one column per analyzed parameter, with a row for each recording that has an Analyzed output.
 
 Regions stay in place when you open another file, and they are remembered the next time you start the program.
 
@@ -500,6 +508,14 @@ class MainWindow(QMainWindow):
         stamp_menu.addAction(self.draw_stamp_action)
         stamp_menu.addAction(self.add_stamp_action)
         stamp_menu.addAction(self.remove_stamp_action)
+
+        compile_menu = self.menuBar().addMenu("Compile")
+        self.summary_action = QAction("Summary data...", self)
+        self.summary_action.setToolTip(
+            "Write one CSV with a row for each analyzed recording and a column for each measured parameter."
+        )
+        self.summary_action.triggered.connect(lambda: self.compile_summary())
+        compile_menu.addAction(self.summary_action)
 
         help_menu = self.menuBar().addMenu("Help")
         help_action = QAction("How to measure", self)
@@ -1017,6 +1033,9 @@ class MainWindow(QMainWindow):
             self._set_summary(f"{path.name} is empty.")
             return
         headers, *matrix = rows
+        self._show_matrix(headers, matrix, f"Showing {path.name}.")
+
+    def _show_matrix(self, headers: list[str], matrix: list[list[str]], summary: str) -> None:
         self.results.clear()
         self.results.setColumnCount(len(headers))
         self.results.setHorizontalHeaderLabels(headers)
@@ -1025,8 +1044,8 @@ class MainWindow(QMainWindow):
             for column, text_value in enumerate(row):
                 self.results.setItem(row_index, column, QTableWidgetItem(text_value))
         self.results.resizeColumnsToContents()
-        self.copy_button.setEnabled(True)
-        self._set_summary(f"Showing {path.name}.")
+        self.copy_button.setEnabled(bool(headers) and bool(matrix))
+        self._set_summary(summary)
 
     def _set_recording(self, recording: Recording) -> None:
         self.recording = recording
@@ -2012,6 +2031,42 @@ class MainWindow(QMainWindow):
         if self._write_results_csv(Path(path), headers, matrix) and self._results_current:
             self._set_summary(f"Exported {len(matrix)} rows to {Path(path).name}.")
             self._refresh_file_rail(select=self.recording.path, expand=self.recording.path)
+
+    def compile_summary(self, *, dest: Path | None = None) -> Path | None:
+        folder = self.folder
+        if folder is None and self.recording is not None:
+            folder = self.recording.path.parent
+        if folder is None:
+            self.statusBar().showMessage("Open a folder first.")
+            QMessageBox.information(
+                self,
+                "Compile summary",
+                "Open a folder of recordings, analyze the files, then compile summary data.",
+            )
+            return None
+        sources = list_source_csvs(folder)
+        outputs = list_latest_outputs(folder)
+        if not outputs:
+            QMessageBox.information(
+                self,
+                "Compile summary",
+                "Analyze at least one recording in this folder first. "
+                "Compile uses the latest Analyzed CSV for each file.",
+            )
+            return None
+        headers, matrix = compile_summary_table(outputs)
+        if not headers:
+            QMessageBox.warning(self, "Compile summary", "The analyzed files had no parameters to compile.")
+            return None
+        path = dest if dest is not None else make_summary_path(folder)
+        if not self._write_results_csv(path, headers, matrix):
+            return None
+        missing = len(sources) - len(outputs)
+        summary = f"Compiled {len(matrix)} files into {path.name}."
+        if missing:
+            summary = f"{summary} {missing} recording(s) have no Analyzed output yet."
+        self._show_matrix(headers, matrix, summary)
+        return path
 
     def _save_analyzed_output(self, recording: Recording) -> Path | None:
         headers, matrix = self._result_matrix()
