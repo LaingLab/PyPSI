@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -36,6 +37,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QDoubleSpinBox,
+    QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -64,6 +67,30 @@ from pypsi.measure import (
     mv_to_psi,
     parse_calibration_text,
     wave_speed,
+)
+from pypsi.units import (
+    CUSTOM_SYSTEM,
+    DEFAULT_LENGTH,
+    DEFAULT_PRESSURE,
+    DEFAULT_TIME,
+    UNIT_SYSTEMS,
+    convert_length,
+    convert_pressure,
+    convert_speed,
+    convert_time,
+    length_keys,
+    length_symbol,
+    length_to_cm,
+    normalize_length,
+    normalize_pressure,
+    normalize_time,
+    pressure_keys,
+    pressure_symbol,
+    speed_symbol,
+    system_key,
+    system_label,
+    time_keys,
+    time_symbol,
 )
 
 CHANNEL_COLORS = (
@@ -104,7 +131,9 @@ Channel assigns that window to Channel A, Channel B, or both. Analyze measures o
 Moment stamps are a single sample time, like one edge of a region with no width.
 Add stamp places a vertical line on the current view. Draw stamp: click the trace to mark that sample.
 Assign each stamp to Channel A (transducer 1) or Channel B (transducer 2). Drag the line to move it; it snaps to the nearest sample.
-Pick the two stamps and the transducer spacing in centimeters. Wave speed is spacing / |t1 − t2|, with times converted to seconds.
+Pick the two stamps and the transducer spacing. Wave speed is spacing / |t1 − t2|, with times converted to seconds.
+
+The Units control on the toolbar is the same idea as SolidWorks: pick a unit system (Lab, IPS, MMGS, CGS, MKS) or set pressure, length, and time individually. The graph stays in the recorded millivolts and time. Analyze, Copy, Export, spacing, and wave speed use the selected units.
 
 Analyze measures every sample inside each region on its assigned channel.
 Mean is the average of those samples (the plateau reading).
@@ -217,10 +246,13 @@ class CalibrationDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addWidget(hint)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, stretch=1)
         layout.addLayout(row_buttons)
         layout.addWidget(self.k_label)
         layout.addWidget(buttons)
+        self.table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(360, 240)
         self.resize(480, 360)
         if points:
             for pressure, millivolts in points:
@@ -307,18 +339,24 @@ class CalibrationDialog(QDialog):
 
 
 class OutputUnitsDialog(QDialog):
-    """Choose millivolts, PSI, or both for the results table."""
+    """Choose millivolts, pressure, or both for the results table."""
 
-    def __init__(self, parent: QWidget | None, current: str = OUTPUT_BOTH) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None,
+        current: str = OUTPUT_BOTH,
+        pressure_unit: str = DEFAULT_PRESSURE,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Analyze")
+        symbol = pressure_symbol(pressure_unit)
         hint = QLabel(
             "The plot stays in millivolts. Choose the units for the results table, Copy, and Export."
         )
         hint.setWordWrap(True)
         self.mv_radio = QRadioButton("Millivolts (mV)")
-        self.psi_radio = QRadioButton("PSI")
-        self.both_radio = QRadioButton("Both millivolts and PSI")
+        self.psi_radio = QRadioButton(symbol)
+        self.both_radio = QRadioButton(f"Both millivolts and {symbol}")
         if current == OUTPUT_MV:
             self.mv_radio.setChecked(True)
         elif current == OUTPUT_PSI:
@@ -335,7 +373,11 @@ class OutputUnitsDialog(QDialog):
         layout.addWidget(self.mv_radio)
         layout.addWidget(self.psi_radio)
         layout.addWidget(self.both_radio)
+        layout.addStretch(1)
         layout.addWidget(buttons)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(320, 200)
+        self.resize(420, 260)
 
     def choice(self) -> str:
         if self.mv_radio.isChecked():
@@ -443,6 +485,10 @@ class MainWindow(QMainWindow):
         self.calibration_points: list[tuple[float, float]] = list(DEFAULT_CALIBRATION)
         self.mv_per_psi = DEFAULT_MV_PER_PSI
         self.output_units = OUTPUT_BOTH
+        self.pressure_unit = DEFAULT_PRESSURE
+        self.length_unit = DEFAULT_LENGTH
+        self.time_unit = DEFAULT_TIME
+        self._spacing_cm = 1.0
 
         self.setWindowTitle("PyPSI")
         self.setAcceptDrops(True)
@@ -537,6 +583,9 @@ class MainWindow(QMainWindow):
         self.summary_action.triggered.connect(lambda: self.compile_summary())
         compile_menu.addAction(self.summary_action)
 
+        units_menu = self.menuBar().addMenu("Units")
+        self._units_menu = units_menu
+
         help_menu = self.menuBar().addMenu("Help")
         help_action = QAction("How to measure", self)
         help_action.triggered.connect(self._show_help)
@@ -555,6 +604,43 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.view_all_action)
         self._channel_separator = toolbar.addSeparator()
         self.toolbar = toolbar
+        self._units_separator = toolbar.addSeparator()
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        toolbar.addWidget(spacer)
+        units_label = QLabel(" Units ")
+        units_label.setStyleSheet("font-weight: 600;")
+        toolbar.addWidget(units_label)
+        self.system_combo = self._make_unit_combo()
+        self.system_combo.setMinimumWidth(168)
+        self.system_combo.setToolTip(
+            "Unit system, the same idea as SolidWorks IPS / MMGS. "
+            "Lab keeps PSI, cm, and milliseconds."
+        )
+        for system in UNIT_SYSTEMS:
+            self.system_combo.addItem(system_label(system), system.key)
+        self.system_combo.addItem("Custom", CUSTOM_SYSTEM)
+        self.pressure_combo = self._make_unit_combo()
+        self.pressure_combo.setToolTip("Pressure unit for Analyze, Copy, and Export.")
+        for key in pressure_keys():
+            self.pressure_combo.addItem(pressure_symbol(key), key)
+        self.length_combo = self._make_unit_combo()
+        self.length_combo.setToolTip("Length unit for transducer spacing and wave speed.")
+        for key in length_keys():
+            self.length_combo.addItem(length_symbol(key), key)
+        self.time_combo = self._make_unit_combo()
+        self.time_combo.setToolTip("Time unit for region bounds, stamps, and results.")
+        for key in time_keys():
+            self.time_combo.addItem(time_symbol(key), key)
+        toolbar.addWidget(self.system_combo)
+        toolbar.addWidget(self.pressure_combo)
+        toolbar.addWidget(self.length_combo)
+        toolbar.addWidget(self.time_combo)
+        self.system_combo.currentIndexChanged.connect(self._on_system_changed)
+        self.pressure_combo.currentIndexChanged.connect(self._on_unit_combo_changed)
+        self.length_combo.currentIndexChanged.connect(self._on_unit_combo_changed)
+        self.time_combo.currentIndexChanged.connect(self._on_unit_combo_changed)
+        self._fill_units_menu()
 
     def _build_ui(self) -> None:
         self.viewbox = DrawViewBox()
@@ -591,6 +677,8 @@ class MainWindow(QMainWindow):
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
 
         self.region_list = QListWidget()
+        self.region_list.setMinimumHeight(80)
+        self.region_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.region_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.region_list.currentRowChanged.connect(self._on_selection)
         self.region_list.itemDoubleClicked.connect(lambda _item: self._zoom_to_selected())
@@ -630,6 +718,8 @@ class MainWindow(QMainWindow):
         regions_layout.addLayout(form)
 
         self.stamp_list = QListWidget()
+        self.stamp_list.setMinimumHeight(80)
+        self.stamp_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.stamp_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.stamp_list.currentRowChanged.connect(self._on_stamp_selection)
         self.stamp_list.itemDoubleClicked.connect(lambda _item: self._zoom_to_selected_stamp())
@@ -661,7 +751,7 @@ class MainWindow(QMainWindow):
         self.t2_stamp_combo.currentIndexChanged.connect(self._on_speed_inputs_changed)
         self.distance_spin = QDoubleSpinBox()
         self.distance_spin.setRange(0.0, 1e6)
-        self.distance_spin.setDecimals(3)
+        self.distance_spin.setDecimals(6)
         self.distance_spin.setSingleStep(0.1)
         self.distance_spin.setSuffix(" cm")
         self.distance_spin.setValue(1.0)
@@ -722,6 +812,9 @@ class MainWindow(QMainWindow):
         self.results.setAlternatingRowColors(True)
         self.results.horizontalHeader().setStretchLastSection(True)
         self.results.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.results.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.results.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.results.setMinimumHeight(140)
 
         self.copy_button = QPushButton("Copy")
         self.copy_button.setEnabled(False)
@@ -734,16 +827,45 @@ class MainWindow(QMainWindow):
         result_buttons.addWidget(self.export_button)
         result_buttons.addStretch(1)
 
+        controls = QWidget()
+        controls_layout = QVBoxLayout(controls)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.addWidget(regions_box, stretch=2)
+        controls_layout.addWidget(stamps_box, stretch=2)
+        controls_layout.addWidget(measure_box)
+        controls.setMinimumHeight(180)
+        controls_scroll = QScrollArea()
+        controls_scroll.setWidgetResizable(True)
+        controls_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        controls_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        controls_scroll.setWidget(controls)
+        controls_scroll.setMinimumHeight(160)
+        controls_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        results_pane = QWidget()
+        results_layout = QVBoxLayout(results_pane)
+        results_layout.setContentsMargins(0, 0, 0, 0)
+        results_layout.addWidget(self.summary_label)
+        results_layout.addWidget(self.results, stretch=1)
+        results_layout.addLayout(result_buttons)
+        results_pane.setMinimumHeight(180)
+        results_pane.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        self.side_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.side_splitter.addWidget(controls_scroll)
+        self.side_splitter.addWidget(results_pane)
+        self.side_splitter.setChildrenCollapsible(False)
+        self.side_splitter.setStretchFactor(0, 2)
+        self.side_splitter.setStretchFactor(1, 3)
+        self.side_splitter.setSizes([420, 360])
+
         side = QWidget()
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(8, 8, 8, 8)
-        side_layout.addWidget(regions_box, stretch=2)
-        side_layout.addWidget(stamps_box, stretch=2)
-        side_layout.addWidget(measure_box)
-        side_layout.addWidget(self.summary_label)
-        side_layout.addWidget(self.results, stretch=3)
-        side_layout.addLayout(result_buttons)
+        side_layout.addWidget(self.side_splitter)
         side.setMinimumWidth(340)
+        side.setMinimumHeight(240)
+        side.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         rail = self._build_file_rail()
 
@@ -755,6 +877,7 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(1, 4)
         splitter.setStretchFactor(2, 1)
         splitter.setSizes([240, 900, 380])
+        splitter.setChildrenCollapsible(False)
         self.setCentralWidget(splitter)
 
         self.coord_label = QLabel("")
@@ -797,6 +920,11 @@ class MainWindow(QMainWindow):
         spin.setEnabled(False)
         return spin
 
+    def _make_unit_combo(self) -> QComboBox:
+        combo = QComboBox()
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        return combo
+
     @contextmanager
     def _sync(self):
         self._sync_depth += 1
@@ -813,13 +941,17 @@ class MainWindow(QMainWindow):
         self.max_box.setChecked(self._bool_setting("want_max", True))
         saved = str(self.settings.value("output_units", OUTPUT_BOTH))
         self.output_units = saved if saved in OUTPUT_CHOICES else OUTPUT_BOTH
+        self.pressure_unit = normalize_pressure(str(self.settings.value("pressure_unit", DEFAULT_PRESSURE)))
+        self.length_unit = normalize_length(str(self.settings.value("length_unit", DEFAULT_LENGTH)))
+        self.time_unit = normalize_time(str(self.settings.value("time_unit", DEFAULT_TIME)))
         try:
-            spacing = float(self.settings.value("transducer_spacing_cm", 1.0))
+            self._spacing_cm = float(self.settings.value("transducer_spacing_cm", 1.0))
         except (TypeError, ValueError):
-            spacing = 1.0
-        self.distance_spin.blockSignals(True)
-        self.distance_spin.setValue(spacing)
-        self.distance_spin.blockSignals(False)
+            self._spacing_cm = 1.0
+        if not math.isfinite(self._spacing_cm) or self._spacing_cm < 0:
+            self._spacing_cm = 1.0
+        self._sync_unit_combos()
+        self._apply_display_units()
         self._load_saved_calibration()
         self._update_conversion_label()
         self._refresh_speed_combos()
@@ -834,6 +966,153 @@ class MainWindow(QMainWindow):
         if isinstance(value, str):
             return value.lower() in {"1", "true", "yes"}
         return bool(value)
+
+    def _file_time_unit(self) -> str:
+        if self.recording is not None and self.recording.time_unit:
+            return self.recording.time_unit
+        return DEFAULT_TIME
+
+    def _to_display_time(self, file_time: float) -> float:
+        return convert_time(file_time, self._file_time_unit(), self.time_unit)
+
+    def _to_file_time(self, display_time: float) -> float:
+        return convert_time(display_time, self.time_unit, self._file_time_unit())
+
+    def _pressure_symbol(self) -> str:
+        return pressure_symbol(self.pressure_unit)
+
+    def _length_symbol(self) -> str:
+        return length_symbol(self.length_unit)
+
+    def _time_symbol(self) -> str:
+        return time_symbol(self.time_unit)
+
+    def _speed_symbol(self) -> str:
+        return speed_symbol(self.length_unit)
+
+    def set_units(
+        self,
+        pressure: str | None = None,
+        length: str | None = None,
+        time: str | None = None,
+    ) -> None:
+        if pressure is not None:
+            self.pressure_unit = normalize_pressure(pressure)
+        if length is not None:
+            self.length_unit = normalize_length(length)
+        if time is not None:
+            self.time_unit = normalize_time(time)
+        self._sync_unit_combos()
+        self._apply_display_units()
+        self._save_units()
+
+    def _save_units(self) -> None:
+        self.settings.setValue("pressure_unit", self.pressure_unit)
+        self.settings.setValue("length_unit", self.length_unit)
+        self.settings.setValue("time_unit", self.time_unit)
+
+    def _sync_unit_combos(self) -> None:
+        key = system_key(self.pressure_unit, self.length_unit, self.time_unit)
+        with self._sync():
+            self._select_combo_data(self.system_combo, key)
+            self._select_combo_data(self.pressure_combo, self.pressure_unit)
+            self._select_combo_data(self.length_combo, self.length_unit)
+            self._select_combo_data(self.time_combo, self.time_unit)
+        self._fill_units_menu()
+
+    def _select_combo_data(self, combo: QComboBox, data: str) -> None:
+        index = combo.findData(data)
+        if index < 0:
+            index = 0
+        combo.setCurrentIndex(index)
+
+    def _fill_units_menu(self) -> None:
+        menu = self._units_menu
+        menu.clear()
+        for system in UNIT_SYSTEMS:
+            action = QAction(system_label(system), self)
+            action.setCheckable(True)
+            action.setChecked(
+                system.pressure == self.pressure_unit
+                and system.length == self.length_unit
+                and system.time == self.time_unit
+            )
+            action.triggered.connect(
+                lambda _checked=False, current=system: self.set_units(
+                    current.pressure, current.length, current.time
+                )
+            )
+            menu.addAction(action)
+        menu.addSeparator()
+        pressure_menu = menu.addMenu("Pressure")
+        for key in pressure_keys():
+            action = QAction(pressure_symbol(key), self)
+            action.setCheckable(True)
+            action.setChecked(key == self.pressure_unit)
+            action.triggered.connect(lambda _checked=False, unit=key: self.set_units(pressure=unit))
+            pressure_menu.addAction(action)
+        length_menu = menu.addMenu("Length")
+        for key in length_keys():
+            action = QAction(length_symbol(key), self)
+            action.setCheckable(True)
+            action.setChecked(key == self.length_unit)
+            action.triggered.connect(lambda _checked=False, unit=key: self.set_units(length=unit))
+            length_menu.addAction(action)
+        time_menu = menu.addMenu("Time")
+        for key in time_keys():
+            action = QAction(time_symbol(key), self)
+            action.setCheckable(True)
+            action.setChecked(key == self.time_unit)
+            action.triggered.connect(lambda _checked=False, unit=key: self.set_units(time=unit))
+            time_menu.addAction(action)
+
+    def _on_system_changed(self) -> None:
+        if self._in_sync():
+            return
+        key = self.system_combo.currentData()
+        if key == CUSTOM_SYSTEM:
+            return
+        for system in UNIT_SYSTEMS:
+            if system.key == key:
+                self.set_units(system.pressure, system.length, system.time)
+                return
+
+    def _on_unit_combo_changed(self) -> None:
+        if self._in_sync():
+            return
+        self.set_units(
+            pressure=str(self.pressure_combo.currentData() or self.pressure_unit),
+            length=str(self.length_combo.currentData() or self.length_unit),
+            time=str(self.time_combo.currentData() or self.time_unit),
+        )
+
+    def _apply_display_units(self) -> None:
+        time_suffix = f" {self._time_symbol()}"
+        length_suffix = f" {self._length_symbol()}"
+        for spin in (self.start_spin, self.end_spin, self.stamp_time_spin):
+            spin.setSuffix(time_suffix)
+        self.distance_spin.setSuffix(length_suffix)
+        display_spacing = convert_length(self._spacing_cm, self.length_unit)
+        if not math.isfinite(display_spacing):
+            display_spacing = 0.0
+        self.distance_spin.blockSignals(True)
+        self.distance_spin.setValue(display_spacing)
+        self.distance_spin.blockSignals(False)
+        self._update_spin_range()
+        region = self._selected_region()
+        if region is not None:
+            self._show_fields(region)
+        stamp = self._selected_stamp()
+        if stamp is not None:
+            self._show_stamp_fields(stamp)
+        for index in range(len(self.regions)):
+            self._refresh_row(index)
+        for index in range(len(self.stamps)):
+            self._refresh_stamp_row(index)
+        if self._results_current:
+            self._refresh_table()
+        self._update_speed_label()
+        self._update_status()
 
     def _show_help(self) -> None:
         QMessageBox.information(self, "How to measure", HELP_TEXT)
@@ -1155,7 +1434,7 @@ class MainWindow(QMainWindow):
             box = QCheckBox(name)
             box.setChecked(True)
             box.toggled.connect(lambda checked, i=index: self._set_channel_visible(i, checked))
-            self._channel_actions.append(self.toolbar.addWidget(box))
+            self._channel_actions.append(self.toolbar.insertWidget(self._units_separator, box))
 
     def _set_channel_visible(self, index: int, visible: bool) -> None:
         if 0 <= index < len(self.curves):
@@ -1192,13 +1471,18 @@ class MainWindow(QMainWindow):
         for region in self.regions:
             points.extend((region.start, region.end))
         points.extend(stamp.time for stamp in self.stamps)
+        display_points = [self._to_display_time(point) for point in points]
+        display_span = abs(self._to_display_time(span) - self._to_display_time(0.0)) or 1.0
         step = recording.dt if math.isfinite(recording.dt) and recording.dt > 0 else span / 1000.0
-        decimals = 9 if step < 1e-6 else 6
+        display_step = abs(self._to_display_time(step) - self._to_display_time(0.0))
+        if not math.isfinite(display_step) or display_step <= 0:
+            display_step = display_span / 1000.0
+        decimals = 9 if display_step < 1e-6 else 6
         with self._sync():
             for spin in (self.start_spin, self.end_spin, self.stamp_time_spin):
-                spin.setRange(min(points) - span, max(points) + span)
+                spin.setRange(min(display_points) - display_span, max(display_points) + display_span)
                 spin.setDecimals(decimals)
-                spin.setSingleStep(step)
+                spin.setSingleStep(display_step)
 
     def _set_summary(self, text: str, *, warning: bool = False) -> None:
         self.summary_label.setText(text)
@@ -1490,8 +1774,8 @@ class MainWindow(QMainWindow):
         with self._sync():
             if self.region_list.currentRow() != row:
                 self.region_list.setCurrentRow(row)
-            self.start_spin.setValue(region.start)
-            self.end_spin.setValue(region.end)
+            self.start_spin.setValue(self._to_display_time(region.start))
+            self.end_spin.setValue(self._to_display_time(region.end))
         self._refresh_row(row)
         self._mark_stale()
 
@@ -1506,8 +1790,8 @@ class MainWindow(QMainWindow):
     def _show_fields(self, region: Region) -> None:
         with self._sync():
             self.name_edit.setText(region.name)
-            self.start_spin.setValue(region.start)
-            self.end_spin.setValue(region.end)
+            self.start_spin.setValue(self._to_display_time(region.start))
+            self.end_spin.setValue(self._to_display_time(region.end))
             self._select_channel_combo(region.channel)
         self.name_edit.setEnabled(True)
         self.start_spin.setEnabled(True)
@@ -1534,7 +1818,7 @@ class MainWindow(QMainWindow):
         with self._sync():
             if self.stamp_list.currentRow() != row:
                 self.stamp_list.setCurrentRow(row)
-            self.stamp_time_spin.setValue(stamp.time)
+            self.stamp_time_spin.setValue(self._to_display_time(stamp.time))
         self._refresh_stamp_row(row)
         self._update_speed_label()
         self._mark_stale()
@@ -1547,7 +1831,7 @@ class MainWindow(QMainWindow):
         with self._sync():
             stamp.item.setValue(snapped)
             if self._selected_stamp() is stamp:
-                self.stamp_time_spin.setValue(snapped)
+                self.stamp_time_spin.setValue(self._to_display_time(snapped))
         self._refresh_stamp_row(self.stamps.index(stamp))
         self._update_speed_label()
         self._save_stamps()
@@ -1563,7 +1847,7 @@ class MainWindow(QMainWindow):
     def _show_stamp_fields(self, stamp: Stamp) -> None:
         with self._sync():
             self.stamp_name_edit.setText(stamp.name)
-            self.stamp_time_spin.setValue(stamp.time)
+            self.stamp_time_spin.setValue(self._to_display_time(stamp.time))
             self._select_stamp_channel_combo(stamp.channel)
         self.stamp_name_edit.setEnabled(True)
         self.stamp_time_spin.setEnabled(True)
@@ -1603,12 +1887,12 @@ class MainWindow(QMainWindow):
         stamp = self._selected_stamp()
         if stamp is None:
             return
-        stamp.time = self._snap_time(float(self.stamp_time_spin.value()))
+        stamp.time = self._snap_time(self._to_file_time(float(self.stamp_time_spin.value())))
         if stamp.item is not None:
             with self._sync():
                 stamp.item.setValue(stamp.time)
         with self._sync():
-            self.stamp_time_spin.setValue(stamp.time)
+            self.stamp_time_spin.setValue(self._to_display_time(stamp.time))
         self._refresh_stamp_row(self.stamps.index(stamp))
         self._update_speed_label()
         self._mark_stale()
@@ -1719,8 +2003,8 @@ class MainWindow(QMainWindow):
         region = self._selected_region()
         if region is None:
             return
-        start = float(self.start_spin.value())
-        end = float(self.end_spin.value())
+        start = self._to_file_time(float(self.start_spin.value()))
+        end = self._to_file_time(float(self.end_spin.value()))
         if region.item is not None:
             with self._sync():
                 region.item.setRegion((start, end))
@@ -1729,8 +2013,8 @@ class MainWindow(QMainWindow):
             lo, hi = (start, end) if start <= end else (end, start)
         region.start, region.end = float(lo), float(hi)
         with self._sync():
-            self.start_spin.setValue(region.start)
-            self.end_spin.setValue(region.end)
+            self.start_spin.setValue(self._to_display_time(region.start))
+            self.end_spin.setValue(self._to_display_time(region.end))
         row = self.region_list.currentRow()
         if row >= 0:
             self._refresh_row(row)
@@ -1858,7 +2142,7 @@ class MainWindow(QMainWindow):
         self._update_status()
 
     def _ask_output_units(self) -> str | None:
-        dialog = OutputUnitsDialog(self, self.output_units)
+        dialog = OutputUnitsDialog(self, self.output_units, self.pressure_unit)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
         return dialog.choice()
@@ -1875,7 +2159,10 @@ class MainWindow(QMainWindow):
             parts.append(f"Measured {len(self.measurements)} windows.")
         speed = self._wave_speed()
         if speed is not None and math.isfinite(speed.speed_cm_s):
-            parts.append(f"Wave speed {format_value(speed.speed_cm_s)} cm/s.")
+            parts.append(
+                f"Wave speed {format_value(convert_speed(speed.speed_cm_s, self.length_unit))} "
+                f"{self._speed_symbol()}."
+            )
         if not parts:
             parts.append("No measurements.")
         measured = " ".join(parts)
@@ -1884,9 +2171,10 @@ class MainWindow(QMainWindow):
         if self.output_units == OUTPUT_MV:
             return f"{measured} Results are millivolts."
         k = format_value(self.mv_per_psi)
+        symbol = self._pressure_symbol()
         if self.output_units == OUTPUT_PSI:
-            return f"{measured} Results are PSI using k = {k} mV / PSI."
-        return f"{measured} Results are millivolts and PSI using k = {k} mV / PSI."
+            return f"{measured} Results are {symbol} using k = {k} mV / PSI."
+        return f"{measured} Results are millivolts and {symbol} using k = {k} mV / PSI."
 
     def _mark_stale(self) -> None:
         if not self._results_current:
@@ -1922,9 +2210,10 @@ class MainWindow(QMainWindow):
             return [], []
         if not self.measurements:
             return ["File", *speed_headers], [[recording.path.name, *speed_values]]
-        time_unit = recording.time_unit
+        time_unit = self._time_symbol()
         y_unit = recording.y_unit
         mixed_units = len({unit for unit in recording.signal_units if unit}) > 1
+        pressure_unit = self._pressure_symbol()
         headers = [
             "File",
             "Region",
@@ -1943,12 +2232,12 @@ class MainWindow(QMainWindow):
             if self._want_mv():
                 headers.append(_with_unit("Mean", "" if mixed_units else y_unit))
             if self._want_psi():
-                headers.append("Mean (PSI)")
+                headers.append(_with_unit("Mean", pressure_unit))
         if self.max_box.isChecked():
             if self._want_mv():
                 headers.append(_with_unit("Max", "" if mixed_units else y_unit))
             if self._want_psi():
-                headers.append("Max (PSI)")
+                headers.append(_with_unit("Max", pressure_unit))
             headers.append(_with_unit("Time of max", time_unit))
         matrix: list[list[str]] = []
         for row in self.measurements:
@@ -1965,8 +2254,8 @@ class MainWindow(QMainWindow):
                 values.append(format_value(self.mv_per_psi))
             values.extend(
                 [
-                    format_value(row.start),
-                    format_value(row.end),
+                    format_value(self._to_display_time(row.start)),
+                    format_value(self._to_display_time(row.end)),
                     str(row.n),
                 ]
             )
@@ -1974,13 +2263,13 @@ class MainWindow(QMainWindow):
                 if self._want_mv():
                     values.append(format_value(row.mean))
                 if self._want_psi():
-                    values.append(format_value(self._psi(row.mean)))
+                    values.append(format_value(convert_pressure(self._psi(row.mean), self.pressure_unit)))
             if self.max_box.isChecked():
                 if self._want_mv():
                     values.append(format_value(row.maximum))
                 if self._want_psi():
-                    values.append(format_value(self._psi(row.maximum)))
-                values.append(format_value(row.time_of_max))
+                    values.append(format_value(convert_pressure(self._psi(row.maximum), self.pressure_unit)))
+                values.append(format_value(self._to_display_time(row.time_of_max)))
             if speed_values:
                 values.extend(speed_values)
             matrix.append(values)
@@ -2145,9 +2434,11 @@ class MainWindow(QMainWindow):
         return self.stamps[row]
 
     def _region_label(self, region: Region) -> str:
-        unit = self.recording.time_unit if self.recording is not None else ""
+        unit = self._time_symbol()
         assigned = "both channels" if region.channel == CHANNEL_ALL else region.channel
-        text = f"{region.name}    {region.start:.6f} to {region.end:.6f}"
+        start = self._to_display_time(region.start)
+        end = self._to_display_time(region.end)
+        text = f"{region.name}    {start:.6f} to {end:.6f}"
         if unit:
             text = f"{text} {unit}"
         return f"{text}    {assigned}"
@@ -2159,8 +2450,9 @@ class MainWindow(QMainWindow):
         item.setText(self._region_label(self.regions[row]))
 
     def _stamp_label(self, stamp: Stamp) -> str:
-        unit = self.recording.time_unit if self.recording is not None else ""
-        text = f"{stamp.name}    {stamp.time:.6f}"
+        unit = self._time_symbol()
+        time = self._to_display_time(stamp.time)
+        text = f"{stamp.name}    {time:.6f}"
         if unit:
             text = f"{text} {unit}"
         return f"{text}    {stamp.channel}"
@@ -2247,7 +2539,8 @@ class MainWindow(QMainWindow):
         if sender is self.t1_stamp_combo or sender is self.t2_stamp_combo:
             self._save_speed_stamp_choices()
         if sender is self.distance_spin:
-            self.settings.setValue("transducer_spacing_cm", self.distance_spin.value())
+            self._spacing_cm = length_to_cm(float(self.distance_spin.value()), self.length_unit)
+            self.settings.setValue("transducer_spacing_cm", self._spacing_cm)
         self._update_speed_label()
         self._mark_stale()
 
@@ -2257,20 +2550,20 @@ class MainWindow(QMainWindow):
         t2 = self._stamp_from_combo(self.t2_stamp_combo)
         if recording is None or t1 is None or t2 is None or t1 is t2:
             return None
-        return wave_speed(t1.time, t2.time, float(self.distance_spin.value()), recording.time_unit)
+        return wave_speed(t1.time, t2.time, float(self._spacing_cm), recording.time_unit)
 
     def _update_speed_label(self) -> None:
         result = self._wave_speed()
         if result is None:
             self.speed_label.setText(
                 "Select two stamps and a spacing greater than 0. "
-                "Wave speed = spacing (cm) / |t1 − t2| (s)."
+                f"Wave speed = spacing ({self._length_symbol()}) / |t1 − t2| (s)."
             )
             return
-        speed = format_value(result.speed_cm_s)
-        delta = format_value(result.delta_seconds)
+        speed = format_value(convert_speed(result.speed_cm_s, self.length_unit))
+        delta = format_value(convert_time(result.delta_seconds, "s", self.time_unit))
         self.speed_label.setText(
-            f"t1 − t2 = {delta} s. Wave speed = {speed} cm/s "
+            f"t1 − t2 = {delta} {self._time_symbol()}. Wave speed = {speed} {self._speed_symbol()} "
             f"(spacing / |t1 − t2|)."
         )
 
@@ -2280,24 +2573,24 @@ class MainWindow(QMainWindow):
         t2 = self._stamp_from_combo(self.t2_stamp_combo)
         if result is None or t1 is None or t2 is None or self.recording is None:
             return [], []
-        unit = self.recording.time_unit
+        time_unit = self._time_symbol()
         headers = [
             "T1 stamp",
-            _with_unit("T1 time", unit),
+            _with_unit("T1 time", time_unit),
             "T2 stamp",
-            _with_unit("T2 time", unit),
-            "Δt (s)",
-            "Spacing (cm)",
-            "Wave speed (cm/s)",
+            _with_unit("T2 time", time_unit),
+            _with_unit("Δt", time_unit),
+            _with_unit("Spacing", self._length_symbol()),
+            _with_unit("Wave speed", self._speed_symbol()),
         ]
         values = [
             t1.name,
-            format_value(t1.time),
+            format_value(self._to_display_time(t1.time)),
             t2.name,
-            format_value(t2.time),
-            format_value(result.delta_seconds),
-            format_value(result.distance_cm),
-            format_value(result.speed_cm_s),
+            format_value(self._to_display_time(t2.time)),
+            format_value(convert_time(result.delta_seconds, "s", self.time_unit)),
+            format_value(convert_length(result.distance_cm, self.length_unit)),
+            format_value(convert_speed(result.speed_cm_s, self.length_unit)),
         ]
         return headers, values
 

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 
 from pypsi.gui import (
     OUTPUT_BOTH,
@@ -14,6 +14,7 @@ from pypsi.gui import (
     format_value,
 )
 from pypsi.measure import measure_window, mv_to_psi
+from pypsi.units import convert_length, convert_pressure
 
 REAL = Path(r"\\130.74.60.149\lainglab\Lab Members\Esau\101925_PilotTest\10-190210.csv")
 
@@ -412,6 +413,56 @@ def test_compile_summary_writes_one_row_per_analyzed_file(tmp_path: Path, qapp) 
         for index in range(window.file_tree.topLevelItemCount())
     ]
     assert "Summary 20261201_150000.csv" not in names
+    window.close()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_analysis_pane_resizes_width_and_height(tmp_path: Path, qapp) -> None:
+    window = _window(tmp_path, qapp)
+    assert window.side_splitter.orientation() == Qt.Orientation.Vertical
+    assert window.side_splitter.count() == 2
+    window.side_splitter.setSizes([180, 520])
+    qapp.processEvents()
+    top, bottom = window.side_splitter.sizes()
+    assert bottom > top
+    assert window.results.minimumHeight() >= 140
+    window.resize(1400, 900)
+    qapp.processEvents()
+    assert window.height() >= 880
+    window.close()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_toolbar_units_convert_pressure_length_and_time(tmp_path: Path, qapp) -> None:
+    path = tmp_path / "trace.csv"
+    _write_trace(path)
+    window = _window(tmp_path, qapp)
+    assert window.load_file(path)
+    window.add_region(0.5, 3.5, name="Peak")
+    window.analyze(output=OUTPUT_BOTH)
+    qapp.processEvents()
+    mean_a = (10 + 5 + 1) / 3
+    psi = mv_to_psi(mean_a)
+    window.set_units(pressure="kPa", length="in", time="s")
+    qapp.processEvents()
+    headers = _header_map(window)
+    assert "Mean (kPa)" in headers
+    assert "Mean (PSI)" not in headers
+    assert "Time of max (s)" in headers
+    assert window.results.item(0, headers["Mean (kPa)"]).text() == format_value(
+        convert_pressure(psi, "kPa")
+    )
+    assert window.results.item(0, headers["Time of max (s)"]).text() == format_value(0.001)
+    assert window.distance_spin.suffix().strip() == "in"
+    assert window.distance_spin.value() == pytest.approx(convert_length(1.0, "in"))
+    assert window.start_spin.value() == pytest.approx(0.0005)
+    window.set_units(pressure="psi", length="cm", time="ms")
+    qapp.processEvents()
+    headers = _header_map(window)
+    assert "Mean (PSI)" in headers
+    assert window.results.item(0, headers["Mean (PSI)"]).text() == format_value(psi)
     window.close()
     window.deleteLater()
     qapp.processEvents()
