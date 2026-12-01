@@ -5,7 +5,16 @@ import numpy as np
 import pytest
 
 from pressure_regions.io_csv import load_recording
-from pressure_regions.measure import measure_window
+from pressure_regions.io_csv import time_to_seconds
+from pressure_regions.measure import (
+    AMPLIFIER_GAIN,
+    DEFAULT_MV_PER_PSI,
+    measure_window,
+    mv_per_psi_from_points,
+    mv_to_psi,
+    parse_calibration_text,
+    wave_speed,
+)
 
 REAL = Path(r"\\130.74.60.149\lainglab\Lab Members\Esau\101925_PilotTest\10-190210.csv")
 EXTENDED = Path(r"\\130.74.60.149\lainglab\Lab Members\Esau\101925_PilotTest\10-190153.csv")
@@ -72,6 +81,36 @@ def test_extended_sheet_keeps_only_transducer_columns(tmp_path: Path) -> None:
     assert recording.values[:, 0].tolist() == pytest.approx([1.5, 2.5, 3.5])
     assert recording.values[:, 1].tolist() == pytest.approx([-3, -4, -5])
     assert recording.sample_rate_hz == pytest.approx(1000.0)
+
+
+def test_recorded_millivolts_convert_to_psi_of_wave() -> None:
+    scale = AMPLIFIER_GAIN * DEFAULT_MV_PER_PSI
+    assert scale == pytest.approx(8.16)
+    assert mv_to_psi(8.16) == pytest.approx(1.0)
+    plateau = (10 + 5 + 1) / 3
+    assert mv_to_psi(plateau) == pytest.approx(plateau * (1 / 16) * (1 / 0.51))
+    assert mv_to_psi(plateau, mv_per_psi=1.0) == pytest.approx(plateau / 16)
+    assert math.isnan(mv_to_psi(math.nan))
+
+
+def test_calibration_points_set_millivolts_per_psi() -> None:
+    assert mv_per_psi_from_points([1.0], [0.51]) == pytest.approx(0.51)
+    assert mv_per_psi_from_points([10.0, 20.0], [5.1, 10.2]) == pytest.approx(0.51)
+    assert math.isnan(mv_per_psi_from_points([0.0], [0.51]))
+    text = "PSI,mV\n1,0.51\n2,1.02\n"
+    assert parse_calibration_text(text) == [(1.0, 0.51), (2.0, 1.02)]
+
+
+def test_wave_speed_is_spacing_over_transit_time() -> None:
+    assert time_to_seconds(1.0, "ms") == pytest.approx(0.001)
+    result = wave_speed(1.0, 0.0, 2.0, "ms")
+    assert result.delta_seconds == pytest.approx(0.001)
+    assert result.speed_cm_s == pytest.approx(2000.0)
+    later = wave_speed(0.0, 1.0, 2.0, "ms")
+    assert later.delta_seconds == pytest.approx(-0.001)
+    assert later.speed_cm_s == pytest.approx(2000.0)
+    assert math.isnan(wave_speed(1.0, 1.0, 2.0, "ms").speed_cm_s)
+    assert math.isnan(wave_speed(1.0, 0.0, 0.0, "ms").speed_cm_s)
 
 
 def test_tied_maximum_reports_the_earliest_time() -> None:

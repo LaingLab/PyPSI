@@ -75,6 +75,16 @@ class Recording:
         return ""
 
 
+def time_to_seconds(value: float, unit: str) -> float:
+    """Convert a time value in `unit` to seconds."""
+    if not math.isfinite(value):
+        return math.nan
+    scale = _TIME_TO_SECONDS.get(unit.strip().lower())
+    if scale is None:
+        return math.nan
+    return float(value) * scale
+
+
 def format_sample_rate(fs_hz: float) -> str:
     if fs_hz >= 1e6:
         return f"{fs_hz / 1e6:.3f} MHz"

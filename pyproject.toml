@@ -1,7 +1,7 @@
 [project]
 name = "pressure-regions"
-version = "0.1.0"
-description = "Plot pressure-transducer CSVs and measure mean and maximum inside search regions."
+version = "0.2.0"
+description = "Plot pressure-transducer CSVs and measure mean, maximum, PSI, and wave speed inside search regions."
 readme = "README.md"
 authors = [
     { name = "blaingvt", email = "64107313+blaingvt@users.noreply.github.com" }

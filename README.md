@@ -2,9 +2,9 @@
 
 Pressure Regions opens a transducer CSV, draws the signals on one time axis, and measures the mean and the maximum inside search regions. Column A is time. Columns B and C are the transducer channels. Columns after C are ignored.
 
-This is version 0.1.0. Measurement steps are in the program under Help, How to measure.
+This is version **0.2.0**. Changes in this release are listed in [release-notes-v0.2.0.md](release-notes-v0.2.0.md). Measurement steps are also in the program under **Help → How to measure**.
 
-Opening a recording does not modify that file. Export writes a new CSV of the results.
+The left rail lists CSV recordings in a folder you choose. Click a file to open it. Analyze does not change the recording; it writes a new CSV named `{recording} Analyzed {YYYYMMDD_HHMMSS}.csv` next to it. A plus on that file expands to the saved outputs.
 
 ## Requirements
 
@@ -68,3 +68,35 @@ From the PressureRegions folder:
 git pull
 uv sync
 ```
+
+`git pull` brings in the latest code from GitHub. `uv sync` is only needed when dependencies change; it is safe to run every time.
+
+## Measure
+
+Recorded millivolts are converted to PSI of Wave as:
+
+`PSI = mean mV × (1 / 16 gain) × (1 PSI / k mV)`
+
+`k` is millivolts per PSI from calibration data you insert (**File → Insert calibration**, or the button in Measure). Enter known PSI and the matching transducer millivolts, before the 16× gain. One point is enough; several points set `k` as the slope of mV versus PSI through the origin. You can also load a two-column CSV (PSI, mV). Until you insert data, `k` is 0.51 mV / PSI.
+
+The graph and the cursor stay in millivolts. Analyze opens a popup so the results table, Copy, and Export can be millivolts, PSI, or both. When PSI is included, the table also reports the `k` that was used.
+
+Each search region has a Channel assignment: Channel A, Channel B, or both. Analyze measures only the assigned transducer.
+
+Moment stamps mark a single sample (one vertical line). Assign each stamp to a transducer channel, pick the two inflection times, and set the spacing between the transducers in centimeters. Wave speed is:
+
+`speed (cm/s) = spacing (cm) / |t1 − t2| (s)`
+
+Times are converted to seconds from the recording unit (milliseconds in the PicoScope CSVs). Analyze writes the stamp times, Δt, spacing, and speed into the results table.
+
+## Typical workflow
+
+1. **File → Open folder** (or **Choose folder**) and pick the directory that holds the PicoScope CSVs. The left rail lists every source recording.
+2. Click a CSV in the rail to plot Channel A and Channel B.
+3. Insert calibration if `k` is not 0.51 mV / PSI.
+4. Add or draw search regions. Set each region’s Channel to A, B, or both.
+5. Add or draw moment stamps on the two inflection times. Set the transducer spacing in centimeters and choose which stamps are T1 and T2.
+6. **Analyze** (Ctrl+Enter). Choose millivolts, PSI, or both. The results table fills, and a new `{recording} Analyzed {YYYYMMDD_HHMMSS}.csv` is written next to the recording.
+7. A plus appears on that file in the rail. Expand it and click an output to review it in the table. Copy still writes the visible table for Excel.
+
+Regions and stamps stay in place when you open another file, and they are remembered the next time you start the program.
